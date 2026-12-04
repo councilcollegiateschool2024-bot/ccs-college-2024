@@ -30,6 +30,20 @@
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
+          const isBundledApk =
+            navigator.userAgent.indexOf('CCSCollegeAndroidApp') !== -1 ||
+            window.location.hostname === 'localhost';
+          if (isBundledApk) {
+            navigator.serviceWorker.getRegistrations()
+              .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+              .catch(() => {});
+            if ('caches' in window) {
+              caches.keys()
+                .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+                .catch(() => {});
+            }
+            return;
+          }
           navigator.serviceWorker.register('/service-worker.js')
             .then((reg) => console.log('[PWA] Service Worker registered:', reg.scope))
             .catch((err) => console.warn('[PWA] Service Worker registration failed:', err));

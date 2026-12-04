@@ -69,3 +69,17 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
 }
+
+// Automatically sync the latest Vite web build (`dist/`) into `assets/public/` before packaging the APK
+tasks.register('syncWebAssets', Sync) {
+    def webDistDir = file("${rootDir}/../dist")
+    def androidPublicAssetsDir = file("${projectDir}/src/main/assets/public")
+    onlyIf { new File(webDistDir, 'index.html').exists() }
+    from(webDistDir)
+    into(androidPublicAssetsDir)
+}
+
+tasks.named('preBuild').configure {
+    dependsOn('syncWebAssets')
+}
+

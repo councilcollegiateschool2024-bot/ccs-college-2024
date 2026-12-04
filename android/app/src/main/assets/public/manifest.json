@@ -1,0 +1,63 @@
+{
+  "id": "/",
+  "name": "কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজ - CCS College",
+  "short_name": "CCS College",
+  "description": "কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজ (School Code: 491957, EMIS: 00702040143), রানীশংকৈল, ঠাকুরগাঁও। অফিসিয়াল বিদ্যালয় ব্যবস্থাপনা পোর্টাল ও অ্যান্ড্রয়েড অ্যাপ।",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#064e3b",
+  "theme_color": "#064e3b",
+  "lang": "bn-BD",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "হাজিরা ও ফেস ভেরিফিকেশন",
+      "short_name": "হাজিরা",
+      "description": "শিক্ষক ও শিক্ষার্থীর বায়োমেট্রিক হাজিরা",
+      "url": "/?module=attendance",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "পরীক্ষার ফলাফল ও মার্কশিট",
+      "short_name": "ফলাফল",
+      "description": "পরীক্ষা ও ফলাফল বিবরণী",
+      "url": "/?module=examinations",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "ফি ও হিসাব ব্যবস্থাপনা",
+      "short_name": "ফি হিসাব",
+      "description": "শিক্ষার্থীর ফি আদায় ও রশিদ প্রিন্ট",
+      "url": "/?module=finance",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজ - Council Collegiate School and College</title>
+    <meta name="description" content="কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজ (School Code: 491957, EMIS: 00702040143), ১নং ধর্মগড়, কাদিহাট, রাণীশংকৈল, ঠাকুরগাঁও, রংপুর। অফিসিয়াল বিদ্যালয় ব্যবস্থাপনা পোর্টাল।" />
+    <meta property="og:title" content="কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজ - Council Collegiate School and College" />
+    <meta property="og:description" content="কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজ (School Code: 491957, EMIS: 00702040143), ১নং ধর্মগড়, কাদিহাট, রাণীশংকৈল, ঠাকুরগাঁও, রংপুর।" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Bengali:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" crossorigin="anonymous" />
+
+    <!-- Android PWA & Mobile Web Standards -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#064e3b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CCS College" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link id="app-favicon" rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="alternate icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <script type="module" crossorigin src="/assets/index-BiWETqWn.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-hQmA70Og.css">
+  </head>
+  <body class="bg-slate-100 text-slate-900 antialiased max-w-full overflow-x-hidden font-['Noto_Sans_Bengali','Hind_Siliguri',sans-serif]">
+    <div id="root" class="max-w-full overflow-x-hidden"></div>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          const isBundledApk =
+            navigator.userAgent.indexOf('CCSCollegeAndroidApp') !== -1 ||
+            window.location.hostname === 'localhost';
+          if (isBundledApk) {
+            navigator.serviceWorker.getRegistrations()
+              .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+              .catch(() => {});
+            if ('caches' in window) {
+              caches.keys()
+                .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+                .catch(() => {});
+            }
+            return;
+          }
+          navigator.serviceWorker.register('/service-worker.js')
+            .then((reg) => console.log('[PWA] Service Worker registered:', reg.scope))
+            .catch((err) => console.warn('[PWA] Service Worker registration failed:', err));
+        });
+      }
+    </script>
+  </body>
+</html>
+

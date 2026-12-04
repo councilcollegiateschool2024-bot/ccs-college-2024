@@ -23,11 +23,15 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Build Web Assets (if package.json exists)
+      - name: Build and Sync Local Web Assets into Android APK
         run: |
           if [ -f "package.json" ]; then
             npm install --legacy-peer-deps
             npm run build
+            rm -rf android/app/src/main/assets/public
+            mkdir -p android/app/src/main/assets/public
+            cp -R dist/. android/app/src/main/assets/public/
+            test -f android/app/src/main/assets/public/index.html
           fi
 
       - name: Build Android APK

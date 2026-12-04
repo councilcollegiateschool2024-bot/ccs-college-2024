@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.councilcollegiate.ccscollege",
+      "sha256_cert_fingerprints": [
+        "42:E4:E0:D6:F2:BA:3D:14:1E:7D:66:3F:01:D8:65:04:20:4D:AC:F7:09:5F:DD:4E:A8:28:5B:43:8C:8B:7B:15"
+      ]
+    }
+  }
+]

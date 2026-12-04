@@ -7,8 +7,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,9 +23,16 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.URLConnection
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -36,12 +41,103 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topProgressBar: ProgressBar
     private lateinit var layoutOffline: LinearLayout
     private lateinit var btnRetry: Button
+    private lateinit var assetLoader: WebViewAssetLoader
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermissionRequest: PermissionRequest? = null
 
-    // Public AI Studio portal URL
-    private val portalBaseUrl = "https://ccs-school-apk.ai.studio"
+    // Serve bundled local Vite web assets directly at https://localhost (no external portal URL)
+    private val localHost = "localhost"
+    private val localOrigin = "https://$localHost"
+    private val localEntryUrl = "$localOrigin/index.html"
+
+    /**
+     * Serves bundled web assets from `assets/public/` (with fallback to `assets/`) under
+     * `https://localhost/` with accurate MIME types and SPA fallback for client routes.
+     * Requests under `/api/` are intentionally not rewritten to index.html so the app's
+     * offline/localStorage fallback triggers cleanly when no backend is reachable.
+     */
+    private inner class LocalPublicAssetsHandler(private val context: Context) :
+        WebViewAssetLoader.PathHandler {
+
+        private val assetManager = context.assets
+        private val hasPublicPrefix: Boolean = try {
+            assetManager.list("public")?.contains("index.html") == true
+        } catch (_: IOException) {
+            false
+        }
+
+        override fun handle(path: String): WebResourceResponse? {
+            val cleanPath = path.trimStart('/').substringBefore('?').substringBefore('#')
+
+            // Reject path traversal attempts
+            if (cleanPath.contains("..") || cleanPath.contains('\\') || cleanPath.contains('\u0000')) {
+                return null
+            }
+
+            // Never hijack /api/* calls with index.html so offline fallback works immediately
+            if (cleanPath == "api" || cleanPath.startsWith("api/")) {
+                return null
+            }
+
+            val requestedPath = if (cleanPath.isEmpty()) "index.html" else cleanPath
+
+            // 1. Try exact bundled asset
+            openBundledAsset(requestedPath)?.let { return it }
+
+            // 2. SPA client-side route fallback (paths without a file extension)
+            val lastSegment = requestedPath.substringAfterLast('/')
+            if (!lastSegment.contains('.')) {
+                openBundledAsset("index.html")?.let { return it }
+            }
+
+            return null
+        }
+
+        private fun openBundledAsset(relativePath: String): WebResourceResponse? {
+            val assetPath = if (hasPublicPrefix) "public/$relativePath" else relativePath
+            return try {
+                val inputStream = assetManager.open(assetPath)
+                val mimeType = guessMimeType(relativePath)
+                val encoding = if (isTextMimeType(mimeType)) "UTF-8" else null
+                WebResourceResponse(mimeType, encoding, inputStream)
+            } catch (_: IOException) {
+                null
+            }
+        }
+
+        private fun guessMimeType(path: String): String {
+            return when (path.substringAfterLast('.', "").lowercase(Locale.US)) {
+                "html", "htm" -> "text/html"
+                "js", "mjs", "cjs" -> "application/javascript"
+                "css" -> "text/css"
+                "json", "webmanifest" -> "application/json"
+                "svg" -> "image/svg+xml"
+                "png" -> "image/png"
+                "jpg", "jpeg" -> "image/jpeg"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                "ico" -> "image/x-icon"
+                "woff" -> "font/woff"
+                "woff2" -> "font/woff2"
+                "ttf" -> "font/ttf"
+                "otf" -> "font/otf"
+                "pdf" -> "application/pdf"
+                "txt" -> "text/plain"
+                "xml" -> "application/xml"
+                "wasm" -> "application/wasm"
+                else -> URLConnection.guessContentTypeFromName(path) ?: "application/octet-stream"
+            }
+        }
+
+        private fun isTextMimeType(mimeType: String): Boolean {
+            return mimeType.startsWith("text/") ||
+                mimeType == "application/javascript" ||
+                mimeType == "application/json" ||
+                mimeType == "image/svg+xml" ||
+                mimeType == "application/xml"
+        }
+    }
 
     // JavaScript Bridge to handle Base64 & Blob file downloads cleanly
     inner class DownloadBridge {
@@ -55,17 +151,22 @@ class MainActivity : AppCompatActivity() {
                         base64Data
                     }
                     val decodedBytes = Base64.decode(pureBase64, Base64.DEFAULT)
-                    val safeFileName = if (fileName.isBlank()) {
-                        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "png"
+                    val safeMime = mimeType.ifBlank { "application/octet-stream" }
+                    val rawName = fileName.substringAfterLast('/').substringAfterLast('\\')
+                        .replace("..", "")
+                        .replace(Regex("[^A-Za-z0-9._\\- ]"), "_")
+                        .trim()
+                    val safeFileName = if (rawName.isBlank()) {
+                        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(safeMime) ?: "png"
                         "CCSC_File_${System.currentTimeMillis()}.$ext"
                     } else {
-                        fileName
+                        rawName
                     }
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, safeFileName)
-                            put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                            put(MediaStore.Downloads.MIME_TYPE, safeMime)
                             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                         }
                         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -135,6 +236,20 @@ class MainActivity : AppCompatActivity() {
         layoutOffline = findViewById(R.id.layoutOffline)
         btnRetry = findViewById(R.id.btnRetry)
 
+        // Apply system bar insets so status bar clock/battery icons never overlap the app header
+        val rootView = findViewById<View>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            insets
+        }
+
+        assetLoader = WebViewAssetLoader.Builder()
+            .setDomain(localHost)
+            .setHttpAllowed(false)
+            .addPathHandler("/", LocalPublicAssetsHandler(this))
+            .build()
+
         checkAppPermissions()
         setupWebView()
         setupSwipeRefresh()
@@ -143,10 +258,10 @@ class MainActivity : AppCompatActivity() {
         btnRetry.setOnClickListener {
             layoutOffline.visibility = View.GONE
             webView.visibility = View.VISIBLE
-            loadPortal()
+            loadLocalApp()
         }
 
-        loadPortal()
+        loadLocalApp()
     }
 
     private fun checkAppPermissions() {
@@ -180,7 +295,7 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
-        settings.allowFileAccess = true
+        settings.allowFileAccess = false
         settings.allowContentAccess = true
         settings.mediaPlaybackRequiresUserGesture = false
         settings.setGeolocationEnabled(true)
@@ -188,6 +303,7 @@ class MainActivity : AppCompatActivity() {
         settings.loadWithOverviewMode = true
         settings.builtInZoomControls = false
         settings.displayZoomControls = false
+        settings.cacheMode = WebSettings.LOAD_NO_CACHE
 
         val defaultUa = settings.userAgentString
         settings.userAgentString = "$defaultUa CCSCollegeAndroidApp/1.0.0"
@@ -256,12 +372,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                val uri = request?.url ?: return null
+                if (uri.scheme.equals("https", ignoreCase = true) &&
+                    uri.host.equals(localHost, ignoreCase = true)
+                ) {
+                    return assetLoader.shouldInterceptRequest(uri)
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val url = request?.url?.toString() ?: return false
+                val uri = request?.url ?: return false
+                val url = uri.toString()
+
+                // Keep bundled local app navigation inside the WebView
+                if (uri.scheme.equals("https", ignoreCase = true) &&
+                    uri.host.equals(localHost, ignoreCase = true)
+                ) {
+                    return false
+                }
 
                 if (url.startsWith("tel:") || url.startsWith("mailto:") || url.startsWith("sms:") || url.startsWith("whatsapp:")) {
                     try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        val intent = Intent(Intent.ACTION_VIEW, uri)
                         startActivity(intent)
                         return true
                     } catch (e: Exception) {
@@ -270,21 +407,30 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                // Open external HTTP(S) links in the system browser instead of inside the privileged WebView
+                if (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "লিঙ্ক খোলা সম্ভব হয়নি", Toast.LENGTH_SHORT).show()
+                    }
+                    return true
+                }
+
                 return false
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                if (request?.isForMainFrame == true) {
-                    if (!isInternetAvailable()) {
-                        webView.visibility = View.GONE
-                        layoutOffline.visibility = View.VISIBLE
-                    }
-                }
+                // Local bundled assets run offline; never blank out the WebView on network errors
+                swipeRefreshLayout.isRefreshing = false
+                topProgressBar.visibility = View.GONE
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 swipeRefreshLayout.isRefreshing = false
                 topProgressBar.visibility = View.GONE
+                layoutOffline.visibility = View.GONE
+                webView.visibility = View.VISIBLE
             }
         }
 
@@ -299,14 +445,17 @@ class MainActivity : AppCompatActivity() {
                 }
                 url.startsWith("blob:") -> {
                     val safeMime = mimeType ?: "image/png"
+                    val quotedUrl = JSONObject.quote(url)
+                    val quotedFilename = JSONObject.quote(filename)
+                    val quotedMime = JSONObject.quote(safeMime)
                     val js = """
                         (function() {
-                            fetch('$url')
-                                .then(res => res.blob())
-                                .then(blob => {
+                            fetch($quotedUrl)
+                                .then(function(res) { return res.blob(); })
+                                .then(function(blob) {
                                     var reader = new FileReader();
                                     reader.onloadend = function() {
-                                        AndroidDownloadBridge.saveBase64File(reader.result, '$filename', blob.type || '$safeMime');
+                                        AndroidDownloadBridge.saveBase64File(reader.result, $quotedFilename, blob.type || $quotedMime);
                                     };
                                     reader.readAsDataURL(blob);
                                 });
@@ -346,15 +495,9 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getColor(this, R.color.accent_gold)
         )
         swipeRefreshLayout.setOnRefreshListener {
-            if (isInternetAvailable()) {
-                layoutOffline.visibility = View.GONE
-                webView.visibility = View.VISIBLE
-                webView.reload()
-            } else {
-                swipeRefreshLayout.isRefreshing = false
-                webView.visibility = View.GONE
-                layoutOffline.visibility = View.VISIBLE
-            }
+            layoutOffline.visibility = View.GONE
+            webView.visibility = View.VISIBLE
+            webView.reload()
         }
     }
 
@@ -370,26 +513,18 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun loadPortal() {
-        if (!isInternetAvailable()) {
-            webView.visibility = View.GONE
-            layoutOffline.visibility = View.VISIBLE
-            return
-        }
-
+    private fun loadLocalApp() {
         layoutOffline.visibility = View.GONE
         webView.visibility = View.VISIBLE
 
-        val incomingUri = intent?.data
-        val targetUrl = incomingUri?.toString() ?: portalBaseUrl
+        // Forward optional safe query parameters from incoming deep links onto the local origin
+        val incomingQuery = intent?.data?.encodedQuery
+        val targetUrl = if (!incomingQuery.isNullOrBlank()) {
+            "$localEntryUrl?$incomingQuery"
+        } else {
+            localEntryUrl
+        }
         webView.loadUrl(targetUrl)
-    }
-
-    private fun isInternetAvailable(): Boolean {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork ?: return false
-        val capabilities = cm.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     override fun onDestroy() {
