@@ -20,7 +20,7 @@ export const OfficialLogo: React.FC<OfficialLogoProps> = ({
   const { customLogoUrl, language, schoolInfo, formatNumLoc, t } = useSchool();
   const [imageFailed, setImageFailed] = useState<boolean>(false);
 
-  const activeLogoSrc = customSrc || customLogoUrl || '/assets/images/ccs_official_logo.jpg';
+  const activeLogoSrc = customSrc || customLogoUrl || './assets/images/ccs_official_logo.jpg';
 
   useEffect(() => {
     setImageFailed(false);

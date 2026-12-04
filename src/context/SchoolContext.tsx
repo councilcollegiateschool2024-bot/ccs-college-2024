@@ -1000,7 +1000,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Official Uploaded Logo & 3-Image Dashboard Gallery State (Server-Backed)
   const [customLogoUrl, setCustomLogoUrlState] = useState<string | null>(() => {
-    return localStorage.getItem('ccs_official_school_logo') || '/assets/images/ccs_official_logo.jpg';
+    const saved = localStorage.getItem('ccs_official_school_logo');
+    if (saved === '/assets/images/ccs_official_logo.jpg') return './assets/images/ccs_official_logo.jpg';
+    return saved || './assets/images/ccs_official_logo.jpg';
   });
 
   const [dashboardImages, setDashboardImagesState] = useState<Array<DashboardImageSlot | null>>(() => {
@@ -1022,7 +1024,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } else {
       localStorage.removeItem('ccs_official_school_logo');
     }
-    setCustomLogoUrlState(url || '/assets/images/ccs_official_logo.jpg');
+    setCustomLogoUrlState(url || './assets/images/ccs_official_logo.jpg');
   };
 
   const refreshSchoolBranding = useCallback(async () => {
@@ -1038,7 +1040,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setCustomLogoUrlState(data.logoData);
         } else {
           localStorage.removeItem('ccs_official_school_logo');
-          setCustomLogoUrlState('/assets/images/ccs_official_logo.jpg');
+          setCustomLogoUrlState('./assets/images/ccs_official_logo.jpg');
         }
         if (Array.isArray(data.dashboardImages)) {
           const normalized = [0, 1, 2].map((i) => data.dashboardImages![i] || null);
@@ -1064,7 +1066,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       faviconEl.href = customLogoUrl;
       faviconEl.type = 'image/png';
     } else {
-      faviconEl.href = '/icon.svg';
+      faviconEl.href = './icon.svg';
       faviconEl.type = 'image/svg+xml';
     }
   }, [customLogoUrl]);

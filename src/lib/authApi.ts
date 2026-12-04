@@ -78,8 +78,9 @@ export function isOfflineApkEnvironment(): boolean {
   if (ua.includes('CCSCollegeAndroidApp')) {
     return true;
   }
-  // Android WebViewAssetLoader serves bundled local assets over https://localhost
-  if (protocol === 'https:' && hostname === 'localhost') {
+  // Android WebViewAssetLoader serves bundled local assets over https://localhost,
+  // and GitHub Pages serves static frontend assets without an Express backend.
+  if ((protocol === 'https:' && hostname === 'localhost') || hostname.endsWith('.github.io')) {
     return true;
   }
   return false;

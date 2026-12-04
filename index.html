@@ -32,7 +32,8 @@
         window.addEventListener('load', () => {
           const isBundledApk =
             navigator.userAgent.indexOf('CCSCollegeAndroidApp') !== -1 ||
-            window.location.hostname === 'localhost';
+            window.location.hostname === 'localhost' ||
+            window.location.hostname.endsWith('.github.io');
           if (isBundledApk) {
             navigator.serviceWorker.getRegistrations()
               .then((regs) => Promise.all(regs.map((r) => r.unregister())))

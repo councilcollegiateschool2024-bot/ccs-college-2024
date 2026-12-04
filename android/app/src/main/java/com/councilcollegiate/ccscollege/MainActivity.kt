@@ -7,6 +7,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -45,17 +47,29 @@ class MainActivity : AppCompatActivity() {
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermissionRequest: PermissionRequest? = null
+    private var lastPausedAtMs: Long = 0L
+    private var isLaunchingSystemPicker: Boolean = false
+    private var triedLocalAssetFallback: Boolean = false
     private var triedFileAssetFallback: Boolean = false
 
-    // Local bundled web build served directly from APK assets (no external portalBaseUrl or remote URL)
+    // Live GitHub Pages deployment (loaded fresh without cache whenever internet is available)
+    private val livePagesUrl = "https://councilcollegiateschool2024-bot.github.io/ccs-college-2024/"
+    private val livePagesHost = "councilcollegiateschool2024-bot.github.io"
+
+    // Bundled local web assets fallback for 100% offline operation
     private val localHost = "localhost"
     private val localEntryUrl = "https://$localHost/index.html"
     private val localFileAssetFallbackUrl = "file:///android_asset/public/index.html"
 
+    private val noCacheHeaders = mapOf(
+        "Cache-Control" to "no-cache, no-store, must-revalidate",
+        "Pragma" to "no-cache",
+        "Expires" to "0"
+    )
+
     /**
-     * Serves bundled web build assets from `assets/public/` (with automatic fallback to `assets/`)
-     * under `https://localhost/`. Always falls back to `index.html` for non-API routes so the APK
-     * never shows "Error: Page not found".
+     * Serves bundled web build assets from `assets/public/` (with fallback to `assets/`)
+     * under `https://localhost/` whenever the device is offline or GitHub Pages is unreachable.
      */
     private inner class LocalPublicAssetsHandler(context: Context) :
         WebViewAssetLoader.PathHandler {
@@ -81,10 +95,8 @@ class MainActivity : AppCompatActivity() {
 
             val requestedPath = if (cleanPath.isEmpty()) "index.html" else cleanPath
 
-            // 1. Try exact bundled file
             openBundledAsset(requestedPath)?.let { return it }
 
-            // 2. Fallback to index.html for any navigation/SPA route to prevent "Page not found"
             val lastSegment = requestedPath.substringAfterLast('/')
             if (!lastSegment.contains('.') || requestedPath.endsWith(".html", ignoreCase = true)) {
                 openBundledAsset("index.html")?.let { return it }
@@ -201,6 +213,7 @@ class MainActivity : AppCompatActivity() {
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        isLaunchingSystemPicker = false
         if (result.resultCode == RESULT_OK) {
             val intentData = result.data
             val results = when {
@@ -264,10 +277,32 @@ class MainActivity : AppCompatActivity() {
         btnRetry.setOnClickListener {
             layoutOffline.visibility = View.GONE
             webView.visibility = View.VISIBLE
-            loadLocalApp()
+            loadApp()
         }
 
-        loadLocalApp()
+        loadApp()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        lastPausedAtMs = System.currentTimeMillis()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val elapsed = System.currentTimeMillis() - lastPausedAtMs
+        if (!isLaunchingSystemPicker && lastPausedAtMs > 0L && elapsed > 30_000L && isInternetAvailable()) {
+            val currentUrl = webView.url ?: ""
+            val currentHost = Uri.parse(currentUrl).host ?: ""
+            if (!currentHost.equals(livePagesHost, ignoreCase = true)) {
+                // Reconnected while on local offline fallback -> load latest GitHub Pages build
+                loadApp()
+            } else {
+                // Refresh live GitHub Pages deployment without cache to pick up new pushes
+                webView.clearCache(true)
+                webView.loadUrl(livePagesUrl, noCacheHeaders)
+            }
+        }
     }
 
     private fun checkAppPermissions() {
@@ -319,6 +354,7 @@ class MainActivity : AppCompatActivity() {
         settings.loadWithOverviewMode = true
         settings.builtInZoomControls = false
         settings.displayZoomControls = false
+        // Always fetch the latest deployed build without stale HTTP cache
         settings.cacheMode = WebSettings.LOAD_NO_CACHE
 
         val defaultUa = settings.userAgentString
@@ -378,8 +414,10 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 try {
+                    isLaunchingSystemPicker = true
                     fileChooserLauncher.launch(intent)
-                } catch (e: Exception) {
+                } catch (_: Exception) {
+                    isLaunchingSystemPicker = false
                     fileUploadCallback = null
                     return false
                 }
@@ -405,13 +443,6 @@ class MainActivity : AppCompatActivity() {
                 val uri = request?.url ?: return false
                 val url = uri.toString()
 
-                // Keep local bundled navigation inside the WebView
-                if ((uri.scheme.equals("https", ignoreCase = true) && uri.host.equals(localHost, ignoreCase = true)) ||
-                    url.startsWith("file:///android_asset/")
-                ) {
-                    return false
-                }
-
                 if (url.startsWith("tel:") || url.startsWith("mailto:") || url.startsWith("sms:") || url.startsWith("whatsapp:")) {
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -422,7 +453,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // Open external HTTP(S) links in the system browser
+                // Keep GitHub Pages app origin and local bundled offline origin inside the WebView
+                if (isAllowedInAppUrl(uri)) {
+                    return false
+                }
+
+                // Open unrelated external links in the system browser
                 if (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) {
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -436,11 +472,19 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                swipeRefreshLayout.isRefreshing = false
-                topProgressBar.visibility = View.GONE
-                if (request?.isForMainFrame == true && !triedFileAssetFallback) {
-                    triedFileAssetFallback = true
-                    webView.loadUrl(localFileAssetFallbackUrl)
+                if (request?.isForMainFrame == true) {
+                    handleMainFrameFallback(request.url?.toString() ?: "")
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                val status = errorResponse?.statusCode ?: 200
+                if (request?.isForMainFrame == true && status >= 400) {
+                    handleMainFrameFallback(request.url?.toString() ?: "")
                 }
             }
 
@@ -506,6 +550,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleMainFrameFallback(failedUrl: String) {
+        swipeRefreshLayout.isRefreshing = false
+        topProgressBar.visibility = View.GONE
+        val failedHost = Uri.parse(failedUrl).host ?: ""
+        if (failedHost.equals(livePagesHost, ignoreCase = true) && !triedLocalAssetFallback) {
+            triedLocalAssetFallback = true
+            layoutOffline.visibility = View.GONE
+            webView.visibility = View.VISIBLE
+            webView.loadUrl(localEntryUrl)
+        } else if (failedHost.equals(localHost, ignoreCase = true) && !triedFileAssetFallback) {
+            triedFileAssetFallback = true
+            layoutOffline.visibility = View.GONE
+            webView.visibility = View.VISIBLE
+            webView.loadUrl(localFileAssetFallbackUrl)
+        }
+    }
+
+    private fun isAllowedInAppUrl(uri: Uri): Boolean {
+        val url = uri.toString()
+        if (url.startsWith("file:///android_asset/")) return true
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = (uri.host ?: "").lowercase(Locale.US)
+        return host == livePagesHost || host == localHost
+    }
+
     private fun setupSwipeRefresh() {
         swipeRefreshLayout.setColorSchemeColors(
             ContextCompat.getColor(this, R.color.primary_emerald),
@@ -514,7 +583,14 @@ class MainActivity : AppCompatActivity() {
         swipeRefreshLayout.setOnRefreshListener {
             layoutOffline.visibility = View.GONE
             webView.visibility = View.VISIBLE
-            webView.reload()
+            if (isInternetAvailable()) {
+                triedLocalAssetFallback = false
+                triedFileAssetFallback = false
+                webView.clearCache(true)
+                webView.loadUrl(livePagesUrl, noCacheHeaders)
+            } else {
+                webView.reload()
+            }
         }
     }
 
@@ -530,12 +606,27 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun loadLocalApp() {
+    private fun loadApp() {
+        triedLocalAssetFallback = false
         triedFileAssetFallback = false
         layoutOffline.visibility = View.GONE
         webView.visibility = View.VISIBLE
         webView.clearCache(true)
-        webView.loadUrl(localEntryUrl)
+
+        if (isInternetAvailable()) {
+            webView.loadUrl(livePagesUrl, noCacheHeaders)
+        } else {
+            triedLocalAssetFallback = true
+            webView.loadUrl(localEntryUrl)
+        }
+    }
+
+    private fun isInternetAvailable(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val capabilities = cm.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     override fun onDestroy() {

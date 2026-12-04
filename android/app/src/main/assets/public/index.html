@@ -23,7 +23,7 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link id="app-favicon" rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="alternate icon" type="image/png" sizes="192x192" href="./pwa-192x192.png" />
-    <script type="module" crossorigin src="./assets/index-DEZg9La3.js"></script>
+    <script type="module" crossorigin src="./assets/index-BSLdJvaq.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-hQmA70Og.css">
   </head>
   <body class="bg-slate-100 text-slate-900 antialiased max-w-full overflow-x-hidden font-['Noto_Sans_Bengali','Hind_Siliguri',sans-serif]">
@@ -33,7 +33,8 @@
         window.addEventListener('load', () => {
           const isBundledApk =
             navigator.userAgent.indexOf('CCSCollegeAndroidApp') !== -1 ||
-            window.location.hostname === 'localhost';
+            window.location.hostname === 'localhost' ||
+            window.location.hostname.endsWith('.github.io');
           if (isBundledApk) {
             navigator.serviceWorker.getRegistrations()
               .then((regs) => Promise.all(regs.map((r) => r.unregister())))
