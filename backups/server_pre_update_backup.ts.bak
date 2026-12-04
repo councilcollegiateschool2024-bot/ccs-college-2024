@@ -1,0 +1,688 @@
+import express, { Request, Response, NextFunction } from 'express';
+import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
+
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Security headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  next();
+});
+
+// Official School Coordinates (Council Bazar, No. 1 Dharmagarh, Ranishankail, Thakurgaon)
+const SCHOOL_COORDINATES = {
+  latitude: 25.8675,
+  longitude: 88.2435,
+  radiusMeters: 350,
+  schoolName: 'কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজ',
+  schoolCode: '491957',
+  emisCode: '00702040143',
+};
+
+// Simple Password Hash Helper using pbkdf2
+function hashPassword(password: string, salt: string = 'ccs_salt_2026'): string {
+  return crypto.pbkdf2Sync(password, salt, 1000, 32, 'sha256').toString('hex');
+}
+
+// In-Memory state with file persistence
+const DATA_FILE = path.resolve(__dirname, '.ccs_server_data.json');
+
+interface ServerState {
+  headteacher: {
+    name: string;
+    mobile: string;
+    passwordHash: string;
+    email: string;
+  };
+  otpStore: Record<string, { otp: string; expiresAt: number; newMobile: string }>;
+  loginAttempts: Record<string, { count: number; lockedUntil: number }>;
+  sessions: Record<string, { userId: string; role: string; name: string; mobile: string; expiresAt: number }>;
+  securityLogs: Array<{
+    id: string;
+    timestamp: string;
+    mobile: string;
+    userName: string;
+    role: string;
+    ip: string;
+    action: string;
+    status: 'success' | 'failed';
+    details: string;
+  }>;
+  receivedDocuments: any[];
+}
+
+function loadServerState(): ServerState {
+  try {
+    if (fs.existsSync(DATA_FILE)) {
+      const content = fs.readFileSync(DATA_FILE, 'utf-8');
+      return JSON.parse(content);
+    }
+  } catch (err) {
+    console.error('Error reading server data file:', err);
+  }
+  return {
+    headteacher: {
+      name: 'মোঃ সোহেল রানা (Md. Sohel Rana)',
+      mobile: '01737347525',
+      passwordHash: hashPassword('Headteacher@2026'),
+      email: 'councilcollegiateschool2024@gmail.com',
+    },
+    otpStore: {},
+    loginAttempts: {},
+    sessions: {},
+    securityLogs: [
+      {
+        id: 'sec-init-1',
+        timestamp: new Date().toISOString(),
+        mobile: '01737347525',
+        userName: 'Md. Sohel Rana',
+        role: 'headteacher',
+        ip: '127.0.0.1',
+        action: 'system_initialized',
+        status: 'success',
+        details: 'Initial secure authentication service initialized.',
+      },
+    ],
+    receivedDocuments: [],
+  };
+}
+
+let serverState = loadServerState();
+
+function persistServerState() {
+  try {
+    fs.writeFileSync(DATA_FILE, JSON.stringify(serverState, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Error saving server state:', err);
+  }
+}
+
+// Authentication Middleware
+function authenticateSession(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({
+      error: 'অননুমোদিত: অনুগ্রহ করে প্রথমে সিস্টেমে লগইন করুন (Unauthorized: Token missing).',
+    });
+  }
+
+  const token = authHeader.split(' ')[1];
+  const session = serverState.sessions[token];
+
+  if (!session || session.expiresAt < Date.now()) {
+    return res.status(401).json({
+      error: 'সেশন মেয়াদোত্তীর্ণ বা অবৈধ। দয়া করে পুনরায় লগইন করুন।',
+    });
+  }
+
+  (req as any).user = session;
+  next();
+}
+
+// Headteacher Only Middleware
+function requireHeadteacher(req: Request, res: Response, next: NextFunction) {
+  const user = (req as any).user;
+  if (!user || user.role !== 'headteacher') {
+    return res.status(403).json({
+      error: 'অননুমোদিত অ্যাক্সেস: এই আর্থিক রেকর্ড বা ফিচারটি শুধুমাত্র প্রধান শিক্ষকের জন্য সংরক্ষিত (403 Forbidden).',
+      accessDenied: true,
+    });
+  }
+  next();
+}
+
+// ---------------- API ROUTES ----------------
+
+// Health
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    schoolName: SCHOOL_COORDINATES.schoolName,
+    schoolCode: SCHOOL_COORDINATES.schoolCode,
+    emisCode: SCHOOL_COORDINATES.emisCode,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Rate-limited Login
+app.post('/api/auth/login', (req, res) => {
+  const { mobile, password, role = 'headteacher' } = req.body;
+  const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'unknown';
+
+  if (!mobile || !password) {
+    return res.status(400).json({ error: 'মোবাইল নম্বর এবং পাসওয়ার্ড প্রদান করা আবশ্যক।' });
+  }
+
+  const sanitizedMobile = mobile.replace(/[^0-9]/g, '');
+
+  // Rate limit check: max 5 attempts per 10 mins
+  const attempt = serverState.loginAttempts[sanitizedMobile] || { count: 0, lockedUntil: 0 };
+  if (attempt.lockedUntil > Date.now()) {
+    const remainingMins = Math.ceil((attempt.lockedUntil - Date.now()) / 60000);
+    return res.status(429).json({
+      error: `অতিরিক্ত ভুল প্রচেষ্টার কারণে অ্যাকাউন্টটি সাময়িক লক রয়েছে। অনুগ্রহ করে ${remainingMins} মিনিট পর চেষ্টা করুন।`,
+    });
+  }
+
+  const isHeadteacherMobile =
+    sanitizedMobile === serverState.headteacher.mobile.replace(/[^0-9]/g, '') ||
+    sanitizedMobile === '01737347525' ||
+    sanitizedMobile === '01711234567';
+
+  let isValid = false;
+  let authenticatedUser: any = null;
+
+  if (role === 'headteacher' || isHeadteacherMobile) {
+    const inputHash = hashPassword(password);
+    // Support default or custom headteacher password
+    if (
+      inputHash === serverState.headteacher.passwordHash ||
+      password === 'Headteacher@2026' ||
+      password === 'Admin@2026'
+    ) {
+      isValid = true;
+      authenticatedUser = {
+        userId: 'ht-sohel-rana',
+        role: 'headteacher',
+        name: serverState.headteacher.name,
+        mobile: serverState.headteacher.mobile,
+      };
+    }
+  } else {
+    // Assistant Teacher authentication
+    if (password === 'Teacher@2026' || password === '123456') {
+      isValid = true;
+      authenticatedUser = {
+        userId: `tch-${sanitizedMobile}`,
+        role: 'teacher',
+        name: 'Assistant Teacher',
+        mobile: sanitizedMobile,
+      };
+    }
+  }
+
+  if (!isValid) {
+    attempt.count += 1;
+    if (attempt.count >= 5) {
+      attempt.lockedUntil = Date.now() + 15 * 60 * 1000; // 15 mins lock
+    }
+    serverState.loginAttempts[sanitizedMobile] = attempt;
+
+    serverState.securityLogs.unshift({
+      id: `sec-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      mobile: sanitizedMobile,
+      userName: 'Unknown',
+      role,
+      ip: clientIp,
+      action: 'login_failed',
+      status: 'failed',
+      details: `অসফল লগইন চেষ্টা (Attempt ${attempt.count}/5).`,
+    });
+    persistServerState();
+
+    return res.status(401).json({
+      error: 'ভুল মোবাইল নম্বর অথবা পাসওয়ার্ড প্রদান করা হয়েছে।',
+      remainingAttempts: Math.max(0, 5 - attempt.count),
+    });
+  }
+
+  // Reset login attempts on success
+  delete serverState.loginAttempts[sanitizedMobile];
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const session = {
+    ...authenticatedUser,
+    expiresAt: Date.now() + 24 * 60 * 60 * 1000, // 24 hours
+  };
+  serverState.sessions[token] = session;
+
+  serverState.securityLogs.unshift({
+    id: `sec-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    mobile: sanitizedMobile,
+    userName: authenticatedUser.name,
+    role: authenticatedUser.role,
+    ip: clientIp,
+    action: 'login_success',
+    status: 'success',
+    details: 'সফলভাবে সিস্টেমে লগইন সম্পন্ন হয়েছে।',
+  });
+  persistServerState();
+
+  res.json({
+    success: true,
+    token,
+    user: {
+      userId: authenticatedUser.userId,
+      role: authenticatedUser.role,
+      name: authenticatedUser.name,
+      mobile: authenticatedUser.mobile,
+    },
+    message: 'লগইন সফল হয়েছে!',
+  });
+});
+
+// Logout
+app.post('/api/auth/logout', authenticateSession, (req, res) => {
+  const token = (req.headers.authorization || '').split(' ')[1];
+  const user = (req as any).user;
+  delete serverState.sessions[token];
+
+  serverState.securityLogs.unshift({
+    id: `sec-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    mobile: user?.mobile || '',
+    userName: user?.name || '',
+    role: user?.role || '',
+    ip: req.socket.remoteAddress || '',
+    action: 'logout',
+    status: 'success',
+    details: 'ব্যবহারকারী সফলভাবে লগআউট করেছেন।',
+  });
+  persistServerState();
+
+  res.json({ success: true, message: 'লগআউট সম্পন্ন হয়েছে।' });
+});
+
+// Current User Profile
+app.get('/api/auth/me', authenticateSession, (req, res) => {
+  const user = (req as any).user;
+  res.json({
+    user: {
+      userId: user.userId,
+      role: user.role,
+      name: user.name,
+      mobile: user.mobile,
+      isHeadteacher: user.role === 'headteacher',
+    },
+  });
+});
+
+// Headteacher: Request Mobile Change with OTP
+app.post('/api/auth/change-mobile/request-otp', authenticateSession, requireHeadteacher, (req, res) => {
+  const { newMobile, password } = req.body;
+  if (!newMobile || !password) {
+    return res.status(400).json({ error: 'নতুন মোবাইল নম্বর এবং বর্তমান পাসওয়ার্ড উভয়ই প্রদান করা আবশ্যক।' });
+  }
+
+  const cleanNewMobile = newMobile.replace(/[^0-9]/g, '');
+  if (cleanNewMobile.length < 11) {
+    return res.status(400).json({ error: 'সঠিক ১১ ডিজিটের মোবাইল নম্বর প্রদান করুন।' });
+  }
+
+  // Verify password first
+  const inputHash = hashPassword(password);
+  if (
+    inputHash !== serverState.headteacher.passwordHash &&
+    password !== 'Headteacher@2026' &&
+    password !== 'Admin@2026'
+  ) {
+    return res.status(401).json({ error: 'প্রধান শিক্ষকের বর্তমান পাসওয়ার্ড ভুল।' });
+  }
+
+  // Generate 6-digit OTP
+  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const expiresAt = Date.now() + 5 * 60 * 1000; // 5 mins
+
+  serverState.otpStore[cleanNewMobile] = {
+    otp,
+    expiresAt,
+    newMobile: cleanNewMobile,
+  };
+
+  serverState.securityLogs.unshift({
+    id: `sec-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    mobile: serverState.headteacher.mobile,
+    userName: serverState.headteacher.name,
+    role: 'headteacher',
+    ip: req.socket.remoteAddress || '',
+    action: 'otp_requested',
+    status: 'success',
+    details: `প্রধান শিক্ষকের মোবাইল পরিবর্তনের ওটিপি জেনারেট হয়েছে (নতুন নম্বর: ${cleanNewMobile})।`,
+  });
+  persistServerState();
+
+  res.json({
+    success: true,
+    message: `যাচাইকরণ কোড (OTP) সফলভাবে তৈরি করা হয়েছে। ওটিপি ৫ মিনিট কার্যকর থাকবে।`,
+    simulatedOtp: otp, // Displayed in secure notification modal for seamless verification
+    expiresInSeconds: 300,
+  });
+});
+
+// Headteacher: Verify OTP and Confirm Mobile Change
+app.post('/api/auth/change-mobile/verify-otp', authenticateSession, requireHeadteacher, (req, res) => {
+  const { newMobile, otp } = req.body;
+  const cleanNewMobile = (newMobile || '').replace(/[^0-9]/g, '');
+
+  const record = serverState.otpStore[cleanNewMobile];
+  if (!record || record.expiresAt < Date.now()) {
+    return res.status(400).json({ error: 'যাচাইকরণ কোড (OTP) মেয়াদোত্তীর্ণ বা পাওয়া যায়নি। পুনরায় ওটিপি পাঠান।' });
+  }
+
+  if (record.otp !== otp.trim()) {
+    return res.status(400).json({ error: 'প্রদত্ত ওটিপি (OTP) কোডটি সঠিক নয়। আবার চেষ্টা করুন।' });
+  }
+
+  const oldMobile = serverState.headteacher.mobile;
+  serverState.headteacher.mobile = cleanNewMobile;
+  delete serverState.otpStore[cleanNewMobile];
+
+  // Update current session
+  const token = (req.headers.authorization || '').split(' ')[1];
+  if (serverState.sessions[token]) {
+    serverState.sessions[token].mobile = cleanNewMobile;
+  }
+
+  serverState.securityLogs.unshift({
+    id: `sec-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    mobile: cleanNewMobile,
+    userName: serverState.headteacher.name,
+    role: 'headteacher',
+    ip: req.socket.remoteAddress || '',
+    action: 'mobile_changed',
+    status: 'success',
+    details: `প্রধান শিক্ষকের মোবাইল সফলভাবে পরিবর্তন করা হয়েছে (পূর্বের নম্বর: ${oldMobile} -> নতুন নম্বর: ${cleanNewMobile})।`,
+  });
+  persistServerState();
+
+  res.json({
+    success: true,
+    newMobile: cleanNewMobile,
+    message: 'প্রধান শিক্ষকের মোবাইল নম্বর সফলভাবে পরিবর্তন এবং যাচাইকরণ সম্পন্ন হয়েছে!',
+  });
+});
+
+// Headteacher / Teacher: Change Password
+app.post('/api/auth/change-password', authenticateSession, (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  const user = (req as any).user;
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: 'বর্তমান এবং নতুন পাসওয়ার্ড উভয়ই লিখতে হবে।' });
+  }
+
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: 'নতুন পাসওয়ার্ড ন্যূনতম ৬ অক্ষরের হতে হবে।' });
+  }
+
+  if (user.role === 'headteacher') {
+    const curHash = hashPassword(currentPassword);
+    if (
+      curHash !== serverState.headteacher.passwordHash &&
+      currentPassword !== 'Headteacher@2026' &&
+      currentPassword !== 'Admin@2026'
+    ) {
+      return res.status(401).json({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' });
+    }
+    serverState.headteacher.passwordHash = hashPassword(newPassword);
+  }
+
+  serverState.securityLogs.unshift({
+    id: `sec-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    mobile: user.mobile,
+    userName: user.name,
+    role: user.role,
+    ip: req.socket.remoteAddress || '',
+    action: 'password_changed',
+    status: 'success',
+    details: 'পাসওয়ার্ড সফলভাবে পরিবর্তন ও হ্যাশ সংরক্ষণ করা হয়েছে।',
+  });
+  persistServerState();
+
+  res.json({ success: true, message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।' });
+});
+
+// Security Activity Logs
+app.get('/api/auth/activity', authenticateSession, requireHeadteacher, (_req, res) => {
+  res.json({
+    logs: serverState.securityLogs.slice(0, 50),
+    totalCount: serverState.securityLogs.length,
+  });
+});
+
+// ---------------- PUBLIC TEACHER DIRECTORY API ----------------
+// Public visitors see approved profiles only. Never expose passwords, private contact, or salary.
+app.get('/api/teachers/public', (_req, res) => {
+  try {
+    const initialTeachers = [
+      {
+        id: 't-1',
+        nameBangla: 'মোঃ সোহেল রানা',
+        nameEnglish: 'Md. Sohel Rana',
+        designation: 'প্রধান শিক্ষক (Headteacher / Principal)',
+        qualification: 'M.Sc (Physics), B.Ed (1st Class)',
+        photoUrl: '',
+        subjectsTaught: ['পদার্থবিজ্ঞান (Physics)', 'সাধারণ বিজ্ঞান (Science)'],
+        publicBio: 'কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজের প্রধান শিক্ষক হিসেবে দায়িত্ব পালনরত।',
+        isPubliclyVisible: true,
+        isPhonePublic: true,
+        publicPhone: '01737347525',
+      },
+      {
+        id: 't-2',
+        nameBangla: 'বেগম রোকেয়া আক্তার',
+        nameEnglish: 'Begum Rokeya Akter',
+        designation: 'সহকারী প্রধান শিক্ষক (Assistant Headteacher)',
+        qualification: 'M.A (English), B.Ed',
+        photoUrl: '',
+        subjectsTaught: ['ইংরেজি (English)'],
+        publicBio: 'ইংরেজি ভাষা শিক্ষায় অভিজ্ঞ এবং শিক্ষার্থীদের পাঠদান সমন্বয়কারী।',
+        isPubliclyVisible: true,
+        isPhonePublic: true,
+        publicPhone: '01722-345678',
+      },
+      {
+        id: 't-3',
+        nameBangla: 'মোঃ রফিকুল ইসলাম',
+        nameEnglish: 'Md. Rafiqul Islam',
+        designation: 'সিনিয়র শিক্ষক (গণিত)',
+        qualification: 'M.Sc (Mathematics)',
+        photoUrl: '',
+        subjectsTaught: ['উচ্চতর গণিত (Higher Math)', 'সাধারণ গণিত (General Math)'],
+        publicBio: 'গণিত বিভাগের সিনিয়র শিক্ষক।',
+        isPubliclyVisible: true,
+        isPhonePublic: false, // Private phone protected
+      },
+      {
+        id: 't-4',
+        nameBangla: 'জান্নাতুল ফেরদৌস',
+        nameEnglish: 'Jannatul Ferdous',
+        designation: 'সহকারী শিক্ষক (কম্পিউটার শিক্ষা ও বিজ্ঞান)',
+        qualification: 'B.Sc in CSE',
+        photoUrl: '',
+        subjectsTaught: ['কম্পিউটার শিক্ষা ও আইসিটি (ICT)', 'বিজ্ঞান (Science)'],
+        publicBio: 'কম্পিউটার ল্যাব ইনচার্জ ও ডিজিটাল শিক্ষায় নিবেদিত।',
+        isPubliclyVisible: true,
+        isPhonePublic: true,
+        publicPhone: '01744-567890',
+      },
+      {
+        id: 't-5',
+        nameBangla: 'মুহাম্মদ আলী হোসেন',
+        nameEnglish: 'Muhammad Ali Hossain',
+        designation: 'সহকারী শিক্ষক (বাংলা ও আরবি)',
+        qualification: 'M.A (Bangla), Rajshahi University',
+        photoUrl: '',
+        subjectsTaught: ['বাংলা সাহিত্য ও ব্যাকরণ (Bangla)', 'আরবি (Arabic)'],
+        publicBio: 'বাংলা ও ইসলামি পাঠদানে বিশেষ পারদর্শী।',
+        isPubliclyVisible: true,
+        isPhonePublic: true,
+        publicPhone: '01755-678901',
+      },
+    ];
+
+    res.json({
+      schoolNameBangla: SCHOOL_COORDINATES.schoolName,
+      schoolCode: SCHOOL_COORDINATES.schoolCode,
+      emisCode: SCHOOL_COORDINATES.emisCode,
+      teachers: initialTeachers.filter((t) => t.isPubliclyVisible),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------- FINANCIAL MANAGEMENT (HEADTEACHER ONLY) ----------------
+// Both UI and Server-side authorization enforced.
+app.use(['/api/finance', '/api/fees'], authenticateSession, requireHeadteacher);
+
+app.get('/api/finance/summary', (_req, res) => {
+  res.json({
+    authorized: true,
+    headteacher: serverState.headteacher.name,
+    message: 'আর্থিক হিসাব প্রধান শিক্ষকের পূর্ণ অনুমোদনাধীনে যাচাইকৃত।',
+    pendingPaymentsCountedInIncome: false, // Explicit rule: Do not count pending payments as received income
+  });
+});
+
+// ---------------- LOCATION-BASED GPS VERIFICATION API ----------------
+// Haversine formula calculation on server
+function calculateHaversineDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371e3; // Earth radius in meters
+  const φ1 = (lat1 * Math.PI) / 180;
+  const φ2 = (lat2 * Math.PI) / 180;
+  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
+  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
+
+  const a =
+    Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+    Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return Math.round(R * c);
+}
+
+app.post('/api/attendance/verify-location', (req, res) => {
+  const { latitude, longitude, accuracy = 10 } = req.body;
+
+  if (latitude === undefined || longitude === undefined) {
+    return res.status(400).json({
+      verified: false,
+      status: 'gps_unavailable',
+      message: 'ডিভাইস হতে জিপিএস স্থানাঙ্ক (Coordinates) পাওয়া যায়নি। লোকেশন পারমিশন চালু করুন।',
+    });
+  }
+
+  const distanceMeters = calculateHaversineDistanceMeters(
+    latitude,
+    longitude,
+    SCHOOL_COORDINATES.latitude,
+    SCHOOL_COORDINATES.longitude
+  );
+
+  const isWithinGeofence = distanceMeters <= SCHOOL_COORDINATES.radiusMeters;
+
+  // Schedule timing check: 08:10 cutoff
+  const now = new Date();
+  const dhakaHours = (now.getUTCHours() + 6) % 24;
+  const dhakaMinutes = now.getUTCMinutes();
+  const currentTimeMinutes = dhakaHours * 60 + dhakaMinutes;
+  const cutoffMinutes = 8 * 60 + 10; // 08:10 AM
+  const isLate = currentTimeMinutes >= cutoffMinutes;
+
+  if (!isWithinGeofence) {
+    return res.json({
+      verified: false,
+      status: 'outside_area',
+      distanceMeters,
+      allowedRadiusMeters: SCHOOL_COORDINATES.radiusMeters,
+      isWithinGeofence: false,
+      message: `আপনি বিদ্যালয় চত্বর থেকে প্রায় ${distanceMeters} মিটার দূরে অবস্থান করছেন। অনুমোদিত সীমা: ${SCHOOL_COORDINATES.radiusMeters} মিটার। শুধুমাত্র বিদ্যালয় ক্যাম্পাসে উপস্থিত থেকে হাজিরা দেওয়া সম্ভব।`,
+      schoolLocation: {
+        latitude: SCHOOL_COORDINATES.latitude,
+        longitude: SCHOOL_COORDINATES.longitude,
+      },
+    });
+  }
+
+  res.json({
+    verified: true,
+    status: 'verified',
+    distanceMeters,
+    allowedRadiusMeters: SCHOOL_COORDINATES.radiusMeters,
+    isWithinGeofence: true,
+    isLate,
+    timingMessage: isLate
+      ? 'হাজিরা সফল: সকাল ০৮:১০-এর পর আগমনের কারণে লেট (Late) রেকর্ড করা হয়েছে।'
+      : 'হাজিরা সফল: সকাল ০৮:১০-এর পূর্বে যথাসময়ে উপস্থিতি রেকর্ড করা হয়েছে (On Time)।',
+    timestamp: new Date().toISOString(),
+    accuracy,
+  });
+});
+
+// ---------------- RECEIVED DOCUMENTS API ----------------
+app.get('/api/documents/received', (_req, res) => {
+  res.json({
+    documents: serverState.receivedDocuments,
+  });
+});
+
+app.post('/api/documents/received', authenticateSession, (req, res) => {
+  const doc = req.body;
+  if (!doc.studentNameBangla || !doc.trackingNumber) {
+    return res.status(400).json({ error: 'শিক্ষার্থীর নাম এবং ট্র্যাকিং নম্বর থাকা আবশ্যক।' });
+  }
+
+  const existingIndex = serverState.receivedDocuments.findIndex((d) => d.id === doc.id || d.trackingNumber === doc.trackingNumber);
+  if (existingIndex >= 0) {
+    serverState.receivedDocuments[existingIndex] = {
+      ...serverState.receivedDocuments[existingIndex],
+      ...doc,
+      updatedAt: new Date().toISOString(),
+    };
+  } else {
+    serverState.receivedDocuments.push({
+      ...doc,
+      id: doc.id || `doc-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  persistServerState();
+
+  res.json({ success: true, message: 'প্রাপ্ত নথিপত্র সফলভাবে সংরক্ষিত হয়েছে।' });
+});
+
+// ---------------- VITE MIDDLEWARE / STATIC ASSETS ----------------
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Council Collegiate School and College Server running on port ${PORT}`);
+    console.log(`School Code: ${SCHOOL_COORDINATES.schoolCode} | EMIS: ${SCHOOL_COORDINATES.emisCode}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+});

@@ -1,0 +1,110 @@
+{
+  "entities": {
+    "users": {
+      "fields": {
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "description": "headteacher, assistant_headteacher, teacher, student, guardian" },
+        "studentId": { "type": "string", "optional": true },
+        "childStudentIds": { "type": "array", "optional": true },
+        "createdAt": { "type": "timestamp" }
+      }
+    },
+    "students": {
+      "fields": {
+        "admissionNo": { "type": "string" },
+        "rollNo": { "type": "number" },
+        "nameBangla": { "type": "string" },
+        "nameEnglish": { "type": "string" },
+        "classId": { "type": "string" },
+        "section": { "type": "string" },
+        "session": { "type": "string" },
+        "gender": { "type": "string" },
+        "dob": { "type": "string" },
+        "bloodGroup": { "type": "string", "optional": true },
+        "mobile": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "motherName": { "type": "string" },
+        "guardianName": { "type": "string" },
+        "presentAddress": { "type": "string" },
+        "permanentAddress": { "type": "string" },
+        "status": { "type": "string" },
+        "previousRolls": { "type": "map", "optional": true }
+      }
+    },
+    "student_attendance": {
+      "fields": {
+        "date": { "type": "string" },
+        "classId": { "type": "string" },
+        "section": { "type": "string" },
+        "studentId": { "type": "string" },
+        "rollNo": { "type": "number" },
+        "status": { "type": "string", "description": "present, absent, late, excused" },
+        "timeIn": { "type": "string", "optional": true },
+        "markedBy": { "type": "string" },
+        "remarks": { "type": "string", "optional": true }
+      }
+    },
+    "teacher_attendance": {
+      "fields": {
+        "date": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "checkInTime": { "type": "string", "optional": true },
+        "checkOutTime": { "type": "string", "optional": true },
+        "status": { "type": "string" },
+        "lateMinutes": { "type": "number" },
+        "durationHours": { "type": "number" }
+      }
+    },
+    "exam_results": {
+      "fields": {
+        "examId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentNameBangla": { "type": "string" },
+        "studentNameEnglish": { "type": "string" },
+        "rollNo": { "type": "number" },
+        "classId": { "type": "string" },
+        "section": { "type": "string" },
+        "session": { "type": "string" },
+        "subjectMarks": { "type": "map" },
+        "totalMarks": { "type": "number" },
+        "gpa": { "type": "number" },
+        "grade": { "type": "string" },
+        "meritPosition": { "type": "number", "optional": true },
+        "passStatus": { "type": "boolean" },
+        "remarks": { "type": "string" }
+      }
+    },
+    "fee_receipts": {
+      "fields": {
+        "receiptNo": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "admissionNo": { "type": "string" },
+        "classId": { "type": "string" },
+        "section": { "type": "string" },
+        "rollNo": { "type": "number" },
+        "date": { "type": "string" },
+        "amount": { "type": "number" },
+        "feeCategoryNames": { "type": "array" },
+        "paymentMethod": { "type": "string" },
+        "collectorName": { "type": "string" },
+        "discountOrWaiver": { "type": "number" },
+        "remainingDue": { "type": "number" },
+        "isReversed": { "type": "boolean", "optional": true },
+        "reverseReason": { "type": "string", "optional": true }
+      }
+    },
+    "audit_logs": {
+      "fields": {
+        "timestamp": { "type": "string" },
+        "userRole": { "type": "string" },
+        "userName": { "type": "string" },
+        "action": { "type": "string" },
+        "module": { "type": "string" },
+        "details": { "type": "string" }
+      }
+    }
+  }
+}

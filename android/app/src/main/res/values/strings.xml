@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CCS College</string>
+    <string name="app_full_name">কাউন্সিল কলেজিয়েট স্কুল এন্ড কলেজ</string>
+    <string name="school_sub_title">Council Collegiate School and College</string>
+    <string name="school_code">School Code: 491957 | EMIS: 00702040143</string>
+    <string name="school_location">রানীশংকৈল, ঠাকুরগাঁও</string>
+    <string name="offline_title">ইন্টারনেট সংযোগ বিচ্ছিন্ন</string>
+    <string name="offline_message">আপনার ডিভাইসে বর্তমানে ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। অনুগ্রহ করে মোবাইল ডাটা অথবা ওয়াইফাই চেক করুন।</string>
+    <string name="btn_retry">পুনরায় চেষ্টা করুন</string>
+    <string name="downloading">ডাউনলোড হচ্ছে…</string>
+    <string name="download_complete">ডাউনলোড সম্পন্ন হয়েছে</string>
+    <string name="camera_permission_required">বায়োমেট্রিক হাজিরা ও ফেস স্ক্যানের জন্য ক্যামেরা পারমিশন প্রয়োজন।</string>
+    <string name="location_permission_required">ক্যাম্পাস হাজিরা যাচাইয়ের জন্য লোকেশন পারমিশন প্রয়োজন।</string>
+</resources>

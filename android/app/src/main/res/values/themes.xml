@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base application theme -->
+    <style name="Theme.CCSCollege" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">@color/primary_emerald</item>
+        <item name="colorPrimaryVariant">@color/primary_emerald_dark</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorSecondary">@color/accent_gold</item>
+        <item name="colorOnSecondary">@color/slate_900</item>
+        <item name="android:statusBarColor">@color/primary_emerald_dark</item>
+        <item name="android:navigationBarColor">@color/primary_emerald_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!-- Splash Screen theme -->
+    <style name="Theme.CCSCollege.Splash" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="android:windowBackground">@color/primary_emerald_dark</item>
+        <item name="android:statusBarColor">@color/primary_emerald_dark</item>
+        <item name="android:navigationBarColor">@color/primary_emerald_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

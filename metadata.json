@@ -1,0 +1,11 @@
+{
+  "name": "Remix CCS School Management",
+  "description": "Comprehensive Android and web school management application for Council Collegiate School and College, Council Bazar, Ranisankail, Thakurgaon, Bangladesh. Covers student admissions, teacher and student attendance, examinations and GPA marksheets, BDT fee collection, payroll, and notices.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

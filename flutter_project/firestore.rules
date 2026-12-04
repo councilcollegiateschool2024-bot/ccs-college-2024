@@ -1,0 +1,101 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions for Role-Based Access Control (RBAC)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isHeadteacher() {
+      return isAuthenticated() && getUserData().role == 'headteacher';
+    }
+
+    function isAsstHeadteacher() {
+      return isAuthenticated() && getUserData().role == 'assistant_headteacher';
+    }
+
+    function isTeacher() {
+      return isAuthenticated() && (getUserData().role == 'teacher' || isHeadteacher());
+    }
+
+    function isStudentOrGuardian(studentId) {
+      return isAuthenticated() && (
+        getUserData().role in ['headteacher', 'assistant_headteacher', 'teacher'] ||
+        getUserData().studentId == studentId ||
+        getUserData().childStudentIds.hasAny([studentId])
+      );
+    }
+
+    // 1. Students Collection: Admins write, teachers read, student/guardian read own
+    match /students/{studentId} {
+      allow read: if isStudentOrGuardian(studentId);
+      allow create, update: if isHeadteacher() || isAsstHeadteacher();
+      allow delete: if false; // Strict: No silent deletion allowed
+    }
+
+    // 2. Student Attendance: Teachers and Admins write, Students/Guardians read own
+    match /student_attendance/{recordId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isTeacher();
+      allow delete: if false;
+    }
+
+    // 3. Teacher Attendance: Teachers write own check-in/out, Headteacher reads all
+    match /teacher_attendance/{recordId} {
+      allow read: if isTeacher();
+      allow create: if isTeacher() && request.resource.data.teacherId == request.auth.uid;
+      allow update: if isHeadteacher(); // Only headteacher can adjust with audit
+      allow delete: if false;
+    }
+
+    // 4. Examination Results & Marksheets
+    match /exam_results/{resultId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isTeacher();
+      allow delete: if isHeadteacher();
+    }
+
+    // 5. Fee Receipts: Strictly Headteacher writes, Student/Guardian read own ONLY
+    match /fee_receipts/{receiptId} {
+      allow read: if isHeadteacher() || (isAuthenticated() && (getUserData().studentId == resource.data.studentId || getUserData().childStudentIds.hasAny([resource.data.studentId])));
+      allow create: if isHeadteacher();
+      allow update: if isHeadteacher(); // For reversal only
+      allow delete: if false; // Financial receipts must NEVER be deleted
+    }
+
+    // 6. Teacher Payroll: Headteacher only
+    match /teacher_payroll/{voucherId} {
+      allow read, write: if isHeadteacher();
+    }
+
+    // 6b. School Finance Transactions: Headteacher only
+    match /finance_transactions/{txId} {
+      allow read, write: if isHeadteacher();
+    }
+
+    // 6c. Exam Routines: Published readable by authenticated users, write by Admin/Headteacher
+    match /exam_routines/{routineId} {
+      allow read: if isAuthenticated() && (resource.data.status == 'published' || isHeadteacher() || getUserData().role == 'admin');
+      allow create, update: if isHeadteacher() || getUserData().role == 'admin';
+      allow delete: if isHeadteacher();
+    }
+
+    // 7. Audit Logs: Append-only for all sensitive events, read by Headteacher
+    match /audit_logs/{logId} {
+      allow create: if isAuthenticated();
+      allow read: if isHeadteacher();
+      allow update, delete: if false; // Strictly immutable
+    }
+
+    // 8. Notices: Read by all authenticated users, write by Admins
+    match /notices/{noticeId} {
+      allow read: if isAuthenticated();
+      allow write: if isHeadteacher() || isAsstHeadteacher();
+    }
+  }
+}

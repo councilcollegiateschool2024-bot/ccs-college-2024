@@ -1,0 +1,50 @@
+name: ccs_school_management
+description: Official Android App for Council Collegiate School and College, Ranisankail, Thakurgaon, Bangladesh.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # Firebase Suite
+  firebase_core: ^3.8.1
+  firebase_auth: ^5.3.4
+  cloud_firestore: ^5.5.1
+  firebase_storage: ^12.3.7
+  firebase_messaging: ^15.1.6
+
+  # State Management & Architecture
+  provider: ^6.1.2
+
+  # UI & Fonts
+  google_fonts: ^6.2.1
+  intl: ^0.19.0
+  flutter_svg: ^2.0.16
+  cached_network_image: ^3.4.1
+
+  # Document Generation & Printing
+  pdf: ^3.11.1
+  printing: ^5.13.2
+
+  # Hardware & Offline Storage
+  shared_preferences: ^2.3.3
+  connectivity_plus: ^6.1.1
+  url_launcher: ^6.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/ccs_official_logo.jpg
+    - assets/images/ccs_official_logo.png
+    - assets/images/seal.png
