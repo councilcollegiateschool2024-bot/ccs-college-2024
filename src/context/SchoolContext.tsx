@@ -62,6 +62,7 @@ import {
 } from '../types';
 import { INITIAL_NCTB_TEXTBOOKS } from '../data/nctbTextbooksData';
 import { OFFICIAL_2026_GAZETTE_HOLIDAYS, DEFAULT_WEEKLY_HOLIDAY_POLICY } from '../data/holidayData';
+import { getOfflinePendingRegistrations, isOfflineApkEnvironment, offlineAuthApi } from '../lib/authApi';
 import {
   INITIAL_SCHOOL_INFO,
   INITIAL_CLASSES,
@@ -2414,13 +2415,21 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
 
   const [pendingRegistrations, setPendingRegistrations] = useState<PendingRegistration[]>(() => {
-    if (!hasCandidateAuthSession()) return [];
+    const offlineRegs = getOfflinePendingRegistrations();
+    if (!hasCandidateAuthSession()) return offlineRegs;
     const list = readMirrorJson<PendingRegistration[]>(
       MIRROR_KEYS.pendingRegistrations,
       [`${LOCAL_STORAGE_KEY}_pending_registrations`],
       []
     );
-    return Array.isArray(list) ? list : [];
+    const base = Array.isArray(list) ? list : [];
+    const merged = [...base];
+    for (const reg of offlineRegs) {
+      if (!merged.some((r) => r.id === reg.id)) {
+        merged.unshift(reg);
+      }
+    }
+    return merged;
   });
 
   useEffect(() => {
@@ -5724,6 +5733,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Headteacher: Approve Pending Account Registration
   const approveRegistration = async (registrationId: string) => {
+    const applyOfflineApprove = async () => {
+      const res = await offlineAuthApi.approveRegistration(registrationId, language);
+      setPendingRegistrations((prev) =>
+        prev.map((r) => (r.id === registrationId ? { ...r, status: 'approved' as const, approvedAt: new Date().toISOString() } : r))
+      );
+      return { success: true, message: res.message };
+    };
+
+    if (isOfflineApkEnvironment()) {
+      return applyOfflineApprove();
+    }
+
     try {
       const data = await apiRequest('/api/auth/approve-registration', {
         method: 'POST',
@@ -5731,18 +5752,39 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         token: currentUser?.token || getActiveAuthToken(),
         body: { registrationId },
       });
+      await offlineAuthApi.approveRegistration(registrationId, language).catch(() => {});
       setPendingRegistrations((prev) =>
         prev.map((r) => (r.id === registrationId ? { ...r, status: 'approved' as const, approvedAt: new Date().toISOString() } : r))
       );
       await refreshDashboardSummary();
       return { success: true, message: data.message };
     } catch (err: any) {
+      if (err?.isNetworkError || err?.isHtml || err?.status === 0 || err?.status === 404 || (err?.status && err.status >= 500)) {
+        return applyOfflineApprove();
+      }
       return { success: false, error: err.message || (language === 'bn' ? 'সার্ভার যোগাযোগে ত্রুটি।' : 'Server communication error.') };
     }
   };
 
   // Headteacher: Reject & Permanently Delete Pending Account Registration
   const rejectRegistration = async (registrationId: string, reason: string = 'বাতিল ও অপসারণ করা হয়েছে') => {
+    const applyOfflineReject = async () => {
+      const res = await offlineAuthApi.rejectRegistration(registrationId, reason, language);
+      setPendingRegistrations((prev) => {
+        const next = prev.filter((r) => r.id !== registrationId);
+        try {
+          localStorage.setItem(`${LOCAL_STORAGE_KEY}_pending_registrations`, JSON.stringify(next));
+        } catch {}
+        writeMirrorSyncAndIdb(MIRROR_KEYS.pendingRegistrations, next);
+        return next;
+      });
+      return { success: true, message: res.message };
+    };
+
+    if (isOfflineApkEnvironment()) {
+      return applyOfflineReject();
+    }
+
     try {
       const data = await apiRequest('/api/auth/reject-registration', {
         method: 'POST',
@@ -5750,6 +5792,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         token: currentUser?.token || getActiveAuthToken(),
         body: { registrationId, reason },
       });
+      await offlineAuthApi.rejectRegistration(registrationId, reason, language).catch(() => {});
       setPendingRegistrations((prev) => {
         const next = prev.filter((r) => r.id !== registrationId);
         try {
@@ -5760,6 +5803,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       return { success: true, message: data.message };
     } catch (err: any) {
+      if (err?.isNetworkError || err?.isHtml || err?.status === 0 || err?.status === 404 || (err?.status && err.status >= 500)) {
+        return applyOfflineReject();
+      }
       return { success: false, error: err.message || (language === 'bn' ? 'সার্ভার যোগাযোগে ত্রুটি।' : 'Server communication error.') };
     }
   };

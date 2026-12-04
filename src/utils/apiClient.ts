@@ -1,4 +1,5 @@
 import type { AuthUser, Language, RegisterAccountPayload } from '../types';
+import { isOfflineApkEnvironment, offlineAuthApi } from '../lib/authApi';
 
 export interface ApiResponseErrorDetails {
   status: number;
@@ -236,47 +237,84 @@ export interface LoginResponse {
   message?: string;
 }
 
+async function runAuthWithOfflineFallback<T>(
+  remoteCall: () => Promise<T>,
+  offlineCall: () => Promise<T>
+): Promise<T> {
+  if (isOfflineApkEnvironment()) {
+    return offlineCall();
+  }
+  try {
+    return await remoteCall();
+  } catch (err: any) {
+    const shouldFallback =
+      err instanceof ApiClientError
+        ? err.isNetworkError || err.isHtml || err.status === 0 || err.status === 404 || err.status === 408 || err.status >= 500
+        : err?.name === 'TypeError' || err?.name === 'AbortError';
+    if (shouldFallback) {
+      return offlineCall();
+    }
+    throw err;
+  }
+}
+
 export const authService = {
   loginWithPassword(mobile: string, password: string, language: Language = 'bn') {
-    return apiRequest<LoginResponse>('/api/auth/login', {
-      method: 'POST',
-      language,
-      body: { mobile, password },
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<LoginResponse>('/api/auth/login', {
+          method: 'POST',
+          language,
+          body: { mobile, password },
+        }),
+      () => offlineAuthApi.loginWithPassword(mobile, password, language)
+    );
   },
 
   loginTeacher(mobile: string, password: string, language: Language = 'bn') {
-    return apiRequest<LoginResponse>('/api/auth/teacher/login', {
-      method: 'POST',
-      language,
-      body: { mobile, password },
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<LoginResponse>('/api/auth/teacher/login', {
+          method: 'POST',
+          language,
+          body: { mobile, password },
+        }),
+      () => offlineAuthApi.loginTeacher(mobile, password, language)
+    );
   },
 
   requestGuardianOtp(mobile: string, language: Language = 'bn') {
-    return apiRequest<{
-      success: boolean;
-      mobile: string;
-      smsGatewayConfigured?: boolean;
-      simulatedOtp?: string;
-      expiresInSeconds?: number;
-      message?: string;
-    }>('/api/auth/guardian/request-otp', {
-      method: 'POST',
-      language,
-      body: { mobile },
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{
+          success: boolean;
+          mobile: string;
+          smsGatewayConfigured?: boolean;
+          simulatedOtp?: string;
+          expiresInSeconds?: number;
+          message?: string;
+        }>('/api/auth/guardian/request-otp', {
+          method: 'POST',
+          language,
+          body: { mobile },
+        }),
+      () => offlineAuthApi.requestGuardianOtp(mobile, language)
+    );
   },
 
   verifyGuardianOtp(
     payload: { mobile: string; otp: string; fullName?: string },
     language: Language = 'bn'
   ) {
-    return apiRequest<LoginResponse>('/api/auth/guardian/verify-otp', {
-      method: 'POST',
-      language,
-      body: payload,
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<LoginResponse>('/api/auth/guardian/verify-otp', {
+          method: 'POST',
+          language,
+          body: payload,
+        }),
+      () => offlineAuthApi.verifyGuardianOtp(payload, language)
+    );
   },
 
   requestRegistrationOtp(
@@ -285,52 +323,64 @@ export const authService = {
     language: Language = 'bn',
     accountType?: string
   ) {
-    return apiRequest<{
-      success: boolean;
-      mobile: string;
-      smsGatewayConfigured?: boolean;
-      simulatedOtp?: string;
-      expiresInSeconds?: number;
-      message?: string;
-    }>('/api/auth/register/request-otp', {
-      method: 'POST',
-      language,
-      body: { mobile, name, accountType },
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{
+          success: boolean;
+          mobile: string;
+          smsGatewayConfigured?: boolean;
+          simulatedOtp?: string;
+          expiresInSeconds?: number;
+          message?: string;
+        }>('/api/auth/register/request-otp', {
+          method: 'POST',
+          language,
+          body: { mobile, name, accountType },
+        }),
+      () => offlineAuthApi.requestRegistrationOtp(mobile, name, language, accountType)
+    );
   },
 
   requestGuardianRegisterOtp(mobile: string, name: string, language: Language = 'bn') {
-    return apiRequest<{
-      success: boolean;
-      mobile: string;
-      smsGatewayConfigured?: boolean;
-      simulatedOtp?: string;
-      expiresInSeconds?: number;
-      message?: string;
-    }>('/api/auth/register/request-otp', {
-      method: 'POST',
-      language,
-      body: { mobile, name, accountType: 'guardian' },
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{
+          success: boolean;
+          mobile: string;
+          smsGatewayConfigured?: boolean;
+          simulatedOtp?: string;
+          expiresInSeconds?: number;
+          message?: string;
+        }>('/api/auth/register/request-otp', {
+          method: 'POST',
+          language,
+          body: { mobile, name, accountType: 'guardian' },
+        }),
+      () => offlineAuthApi.requestRegistrationOtp(mobile, name, language, 'guardian')
+    );
   },
 
   registerAccount(
     payload: RegisterAccountPayload & { verificationMode?: 'password' | 'otp'; otp?: string },
     language: Language = 'bn'
   ) {
-    return apiRequest<{
-      success: boolean;
-      isImmediateActive?: boolean;
-      token?: string;
-      user?: AuthUser;
-      registration?: any;
-      message?: string;
-      error?: string;
-    }>('/api/auth/register', {
-      method: 'POST',
-      language,
-      body: payload,
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{
+          success: boolean;
+          isImmediateActive?: boolean;
+          token?: string;
+          user?: AuthUser;
+          registration?: any;
+          message?: string;
+          error?: string;
+        }>('/api/auth/register', {
+          method: 'POST',
+          language,
+          body: payload,
+        }),
+      () => offlineAuthApi.registerAccount(payload, language)
+    );
   },
 
   forgotPasswordRequest(
@@ -338,22 +388,26 @@ export const authService = {
     method: 'mobile' | 'email',
     language: Language = 'bn'
   ) {
-    return apiRequest<{
-      success: boolean;
-      maskedTarget?: string;
-      targetType?: 'mobile' | 'email';
-      expiresInSeconds?: number;
-      smsGatewayConfigured?: boolean;
-      emailGatewayConfigured?: boolean;
-      requiresGatewayConfig?: boolean;
-      simulatedOtp?: string;
-      resetToken?: string;
-      message?: string;
-    }>('/api/auth/forgot-password/request', {
-      method: 'POST',
-      language,
-      body: { identifier, method },
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{
+          success: boolean;
+          maskedTarget?: string;
+          targetType?: 'mobile' | 'email';
+          expiresInSeconds?: number;
+          smsGatewayConfigured?: boolean;
+          emailGatewayConfigured?: boolean;
+          requiresGatewayConfig?: boolean;
+          simulatedOtp?: string;
+          resetToken?: string;
+          message?: string;
+        }>('/api/auth/forgot-password/request', {
+          method: 'POST',
+          language,
+          body: { identifier, method },
+        }),
+      () => offlineAuthApi.forgotPasswordRequest(identifier, method, language)
+    );
   },
 
   forgotPasswordVerifyReset(
@@ -362,73 +416,103 @@ export const authService = {
     newPassword: string,
     language: Language = 'bn'
   ) {
-    return apiRequest<{ success: boolean; message?: string; role?: string }>(
-      '/api/auth/forgot-password/verify-reset',
-      {
-        method: 'POST',
-        language,
-        body: { identifier, otp, newPassword },
-      }
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{ success: boolean; message?: string; role?: string }>(
+          '/api/auth/forgot-password/verify-reset',
+          {
+            method: 'POST',
+            language,
+            body: { identifier, otp, newPassword },
+          }
+        ),
+      () => offlineAuthApi.forgotPasswordVerifyReset(identifier, otp, newPassword, language)
     );
   },
 
   getMe(token: string, language: Language = 'bn') {
-    return apiRequest<{ user: AuthUser }>('/api/auth/me', {
-      method: 'GET',
-      token,
-      language,
-    });
+    if (token.startsWith('offline-')) {
+      return offlineAuthApi.getMe(token);
+    }
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{ user: AuthUser }>('/api/auth/me', {
+          method: 'GET',
+          token,
+          language,
+        }),
+      () => offlineAuthApi.getMe(token)
+    );
   },
 
   logout(token: string, language: Language = 'bn') {
-    return apiRequest<{ success: boolean; message?: string }>('/api/auth/logout', {
-      method: 'POST',
-      token,
-      language,
-      body: {},
-    });
+    if (token.startsWith('offline-')) {
+      return offlineAuthApi.logout(token, language);
+    }
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{ success: boolean; message?: string }>('/api/auth/logout', {
+          method: 'POST',
+          token,
+          language,
+          body: {},
+        }),
+      () => offlineAuthApi.logout(token, language)
+    );
   },
 
   getAdminAccountStatus(language: Language = 'bn') {
-    return apiRequest<{
-      success: boolean;
-      role: 'admin';
-      mobile: string;
-      hasPassword: boolean;
-      otpRequiredForSetup: boolean;
-      requiresAdminSetup: boolean;
-      smsGatewayConfigured?: boolean;
-    }>('/api/auth/admin/account-status', {
-      method: 'GET',
-      language,
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{
+          success: boolean;
+          role: 'admin';
+          mobile: string;
+          hasPassword: boolean;
+          otpRequiredForSetup: boolean;
+          requiresAdminSetup: boolean;
+          smsGatewayConfigured?: boolean;
+        }>('/api/auth/admin/account-status', {
+          method: 'GET',
+          language,
+        }),
+      () => offlineAuthApi.getAdminAccountStatus()
+    );
   },
 
   requestAdminOtp(mobile: string, language: Language = 'bn') {
-    return apiRequest<{
-      success: boolean;
-      mobile: string;
-      maskedMobile?: string;
-      smsGatewayConfigured?: boolean;
-      simulatedOtp?: string;
-      expiresInSeconds?: number;
-      message?: string;
-    }>('/api/auth/admin/request-otp', {
-      method: 'POST',
-      language,
-      body: { mobile },
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{
+          success: boolean;
+          mobile: string;
+          maskedMobile?: string;
+          smsGatewayConfigured?: boolean;
+          simulatedOtp?: string;
+          expiresInSeconds?: number;
+          message?: string;
+        }>('/api/auth/admin/request-otp', {
+          method: 'POST',
+          language,
+          body: { mobile },
+        }),
+      () => offlineAuthApi.requestAdminOtp(mobile, language)
+    );
   },
 
   verifyAdminOtpSetup(
     payload: { mobile: string; otp: string; newPassword: string },
     language: Language = 'bn'
   ) {
-    return apiRequest<LoginResponse>('/api/auth/admin/verify-otp-setup', {
-      method: 'POST',
-      language,
-      body: payload,
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<LoginResponse>('/api/auth/admin/verify-otp-setup', {
+          method: 'POST',
+          language,
+          body: payload,
+        }),
+      () => offlineAuthApi.verifyAdminOtpSetup(payload, language)
+    );
   },
 
   changeAdminPassword(
@@ -436,12 +520,16 @@ export const authService = {
     token: string,
     language: Language = 'bn'
   ) {
-    return apiRequest<{ success: boolean; message?: string }>('/api/auth/admin/change-password', {
-      method: 'POST',
-      token,
-      language,
-      body: payload,
-    });
+    return runAuthWithOfflineFallback(
+      () =>
+        apiRequest<{ success: boolean; message?: string }>('/api/auth/admin/change-password', {
+          method: 'POST',
+          token,
+          language,
+          body: payload,
+        }),
+      () => offlineAuthApi.changeAdminPassword(payload, token, language)
+    );
   },
 };
 

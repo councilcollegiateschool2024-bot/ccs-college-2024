@@ -55,30 +55,10 @@
         <!-- Main Portal Container Activity -->
         <activity
             android:name=".MainActivity"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.CCSCollege">
-            
-            <!-- Deep linking for live published Google AI Studio URLs -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="ais-pre-6aopdfzzn6xie3kqz2ih7h-957258815613.asia-southeast1.run.app" />
-            </intent-filter>
-
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="ais-dev-6aopdfzzn6xie3kqz2ih7h-957258815613.asia-southeast1.run.app" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.CCSCollege" />
 
         <!-- Secure FileProvider for Camera Photo Captures and PDF Open -->
         <provider

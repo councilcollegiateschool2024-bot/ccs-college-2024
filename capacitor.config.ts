@@ -1,19 +1,12 @@
 /**
  * Capacitor configuration for Council Collegiate School and College (CCS) Android APK.
- * Loads the live published Google AI Studio URL directly over HTTPS so every republish
- * is reflected immediately in the Android app.
- *
- * If you publish to a different custom URL, replace `LIVE_PUBLISHED_URL` below.
+ * Loads the local bundled Vite web build (`dist/`) directly from `https://localhost`
+ * with no remote `server.url` so the APK runs 100% offline with immediate local updates.
  */
-const LIVE_PUBLISHED_URL =
-  'https://ais-pre-6aopdfzzn6xie3kqz2ih7h-957258815613.asia-southeast1.run.app';
-
 interface CapacitorServerConfig {
-  url?: string;
   androidScheme?: 'https' | 'http';
   hostname?: string;
   cleartext?: boolean;
-  allowNavigation?: string[];
 }
 
 interface CapacitorConfig {
@@ -36,16 +29,9 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   bundledWebRuntime: false,
   server: {
-    url: LIVE_PUBLISHED_URL,
     androidScheme: 'https',
+    hostname: 'localhost',
     cleartext: false,
-    allowNavigation: [
-      'ais-pre-6aopdfzzn6xie3kqz2ih7h-957258815613.asia-southeast1.run.app',
-      'ais-dev-6aopdfzzn6xie3kqz2ih7h-957258815613.asia-southeast1.run.app',
-      '*.run.app',
-      '*.ai.studio',
-      'accounts.google.com',
-    ],
   },
   android: {
     allowMixedContent: false,
